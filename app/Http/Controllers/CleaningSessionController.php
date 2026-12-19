@@ -48,11 +48,12 @@ class CleaningSessionController extends Controller
                 throw ValidationException::withMessages(['status' => ['Record the full outstanding payment before collection.']]);
             }
 
+            $at = $request->attributes->get('recorded_at', now());
             $timestamps = match ($data['status']) {
                 'received' => ['cleaning_at' => null, 'ready_at' => null, 'collected_at' => null],
-                'cleaning' => ['cleaning_at' => now(), 'ready_at' => null, 'collected_at' => null],
-                'ready_for_collection' => ['ready_at' => now(), 'ready_cycle' => $session->ready_cycle + 1],
-                'collected' => ['collected_at' => now()],
+                'cleaning' => ['cleaning_at' => $at, 'ready_at' => null, 'collected_at' => null],
+                'ready_for_collection' => ['ready_at' => $at, 'ready_cycle' => $session->ready_cycle + 1],
+                'collected' => ['collected_at' => $at],
                 default => [],
             };
 
@@ -63,7 +64,7 @@ class CleaningSessionController extends Controller
                 'changed_by' => $request->user()->id,
                 'notes' => $data['notes'] ?? null,
             ]);
-            $this->syncOrderStatus($order);
+            $this->syncOrderStatus($order, $at);
 
             if ($data['status'] !== 'ready_for_collection') {
                 return ['session' => $session, 'delivery' => null];
@@ -114,7 +115,7 @@ class CleaningSessionController extends Controller
         return response()->json($delivery, 202);
     }
 
-    private function syncOrderStatus($order): void
+    private function syncOrderStatus($order, $at): void
     {
         $statuses = $order->cleaningSessions()->pluck('status');
         $priority = ['received', 'cleaning', 'ready_for_collection', 'collected'];
@@ -124,8 +125,8 @@ class CleaningSessionController extends Controller
             : collect($priority)->first(fn ($candidate) => $active->contains($candidate), 'collected');
         $order->update([
             'status' => $status,
-            'ready_at' => $status === 'ready_for_collection' ? ($order->ready_at ?? now()) : $order->ready_at,
-            'collected_at' => $status === 'collected' ? ($order->collected_at ?? now()) : $order->collected_at,
+            'ready_at' => $status === 'ready_for_collection' ? ($order->ready_at ?? $at) : $order->ready_at,
+            'collected_at' => $status === 'collected' ? ($order->collected_at ?? $at) : $order->collected_at,
         ]);
     }
 

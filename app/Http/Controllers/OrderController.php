@@ -29,6 +29,9 @@ class OrderController extends Controller
             ->when($request->string('search')->toString(), function ($query, $search) {
                 $query->where(function ($query) use ($search) {
                     $query->where('reference', 'like', "%{$search}%")
+                        ->when(preg_match('/^POS-[a-f0-9]{8}$/i', $search), fn ($orders) => $orders
+                            ->orWhereIn('id', DB::table('pos_operations')->select('order_id')
+                                ->whereNotNull('order_id')->where('id', 'like', strtolower(substr($search, 4)).'%')))
                         ->orWhere('client_name', 'like', "%{$search}%")
                         ->orWhere('notification_phone', 'like', "%{$search}%")
                         ->orWhereHas('cleaningSessions.shoe', fn ($shoes) => $shoes
@@ -90,7 +93,7 @@ class OrderController extends Controller
                 'notification_email' => $client->email,
                 'created_by' => $request->user()->id,
                 'status' => 'received',
-                'received_at' => now(),
+                'received_at' => $request->attributes->get('recorded_at', now()),
                 'due_at' => $data['due_at'] ?? null,
                 'subtotal' => $subtotal,
                 'discount' => $discount,
@@ -113,7 +116,7 @@ class OrderController extends Controller
                     'status' => 'received',
                     'service' => $sessionData['service'],
                     'unit_price' => $sessionData['unit_price'],
-                    'received_at' => now(),
+                    'received_at' => $request->attributes->get('recorded_at', now()),
                 ]);
                 $session->statusHistory()->create([
                     'from_status' => null,
@@ -135,7 +138,7 @@ class OrderController extends Controller
                 $order->payments()->create([
                     'amount' => $data['deposit'],
                     'method' => $data['payment_method'] ?? 'cash',
-                    'paid_at' => now(),
+                    'paid_at' => $request->attributes->get('recorded_at', now()),
                     'recorded_by' => $request->user()->id,
                 ]);
             }
@@ -163,7 +166,7 @@ class OrderController extends Controller
             }
 
             return $lockedOrder->payments()->create([
-                ...$data, 'paid_at' => now(), 'recorded_by' => $request->user()->id,
+                ...$data, 'paid_at' => $request->attributes->get('recorded_at', now()), 'recorded_by' => $request->user()->id,
             ]);
         });
 
